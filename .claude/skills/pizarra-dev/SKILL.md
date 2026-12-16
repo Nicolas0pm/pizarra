@@ -13,7 +13,7 @@ description: Cómo trabajar en el código de Pizarra (pizarra colaborativa en ti
 | Build de producción | `npm run build` → `dist/client` + `dist/server.js` |
 | Servidor de producción | `PORT=8787 DATA_DIR=./data node dist/server.js` |
 
-Antes de dar algo por terminado: tipos, lint y tests en verde, y probarlo en el navegador con **dos pestañas en la misma sala** (`#sala=<id>`), porque casi todos los bugs de esta app son de sincronización.
+Antes de dar algo por terminado: tipos, lint y tests en verde, y probarlo en el navegador con **dos pestañas en la misma sala** (una crea la sala desde el vestíbulo y la otra se une con el código), porque casi todos los bugs de esta app son de sincronización.
 
 ## Mapa del código
 - `src/shared/`: código común de cliente y servidor. `element.ts` (esquema zod + `LIMITS`), `protocol.ts` (mensajes), `reconcile.ts` (regla de convergencia), `geometry.ts`.
@@ -44,7 +44,8 @@ Antes de dar algo por terminado: tipos, lint y tests en verde, y probarlo en el 
 4. Test en `tests/hub.test.ts` (unitario) y, si afecta al socket, en `tests/ws.test.ts`.
 
 ## Seguridad
-- Sin autenticación por diseño: el id de sala del hash es el secreto. Va en el hash para que no llegue a logs.
+- Sin autenticación por diseño: el código de sala es el secreto. Va en el hash para que no llegue a logs.
+- Salas: `create` (el servidor elige el código) y `join` (solo si la sala existe; `rejoin: true` al reconectar la recrea). El servidor asigna colores únicos por sala (`pickColor`) y el cliente adopta `welcome.me.color` y los `peer` con su propio id. En los tests del hub, `join` lleva `rejoin: true` para no depender del vestíbulo.
 - No ampliar `MAX_MESSAGE_BYTES` ni `LIMITS` sin pensar en el DoS.
 - El texto del usuario solo se pinta en canvas o con React (nunca `innerHTML`).
 

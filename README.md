@@ -8,7 +8,7 @@
 
 ### 👉 Pruébala: **[pizarra-tikf.onrender.com](https://pizarra-tikf.onrender.com)**
 
-Abre el enlace en dos pestañas (o mándaselo a alguien) y dibuja: lo verás aparecer en ambas al instante. Cada pizarra tiene su propio enlace (`#sala=…`), y el botón **Compartir** lo copia.
+Funciona como un juego por salas: escribe tu nombre, pulsa **Crear sala nueva** y te dará un código de 6 letras (por ejemplo `K7P2QX`). Quien quiera unirse abre la página, escribe su nombre y el código, y pulsa **Unirse**. También puedes mandar el enlace de invitación (`#sala=K7P2QX`), que rellena el código. Cada persona tiene su propio color, y su cursor se ve en directo con su nombre.
 
 > Está en el plan gratuito de Render: si nadie la ha usado en los últimos 15 minutos, la primera carga tarda alrededor de un minuto mientras el servidor despierta, y las salas antiguas se borran.
 
@@ -21,7 +21,9 @@ Abre el enlace en dos pestañas (o mándaselo a alguien) y dibuja: lo verás apa
 - **Dibujar:** rectángulos, rombos, elipses, flechas, líneas, lápiz a mano alzada y texto, con aspecto de boceto (más o menos "a mano") y colores, rellenos, grosor y opacidad.
 - **Editar:** seleccionar (clic o recuadro), mover, redimensionar, duplicar, copiar/pegar, traer al frente / enviar al fondo, borrador y deshacer/rehacer.
 - **Moverse:** zoom con Ctrl+rueda o pellizco, desplazamiento con la rueda, la barra espaciadora o la mano, y "ver todo".
-- **Colaborar en directo:** cambios, cursores con nombre y lista de participantes. Si se corta la conexión puedes seguir dibujando y al volver se envía lo pendiente.
+- **Salas con código:** crear una sala da un código corto para invitar; unirse a un código que no existe avisa del error. El código se ve siempre arriba a la derecha y se copia con un clic.
+- **Identidad:** eliges nombre y color al entrar (se recuerdan para la próxima vez). El servidor garantiza que nadie de la sala comparte color.
+- **Colaborar en directo:** cambios, cursores de colores con el nombre de cada persona y lista de participantes. Si se corta la conexión puedes seguir dibujando y al volver se envía lo pendiente.
 - **Exportar e importar:** PNG (todo o solo la selección) y archivos `.json`.
 - **Interfaz** en español, accesible (teclado, contraste AA, lectores de pantalla), con versión móvil y modo oscuro en los paneles.
 
@@ -81,6 +83,13 @@ sequenceDiagram
 | Calidad | Vitest, ESLint, GitHub Actions | 34 tests, incluido uno de extremo a extremo con sockets reales. |
 | Despliegue | Render (plan gratuito, Blueprint `render.yaml`) | Admite WebSocket gratis; despliegue automático solo si la CI pasa. |
 
+### Salas y participantes
+
+- `{t:"create"}` hace que el servidor elija un código libre de 6 caracteres sin ambigüedades (sin `0/O` ni `1/I/L`). `{t:"join", room}` solo entra si la sala existe: está abierta o está guardada.
+- Al reconectar, el cliente envía `rejoin: true`. Así, si el servidor se reinició y perdió la sala, se recrea con lo que el cliente tenía.
+- El color que pides se respeta si nadie de la sala lo usa. Si no, el servidor te da el primero libre de la paleta y te lo confirma (`welcome.me` o un mensaje `peer` con tu id).
+- Un código equivocado no ocupa memoria: la sala vacía se descarta al momento.
+
 ### Cómo se mantienen todos sincronizados
 
 No hay un "estado maestro" que haya que bloquear. Cada elemento del dibujo se sincroniza por separado:
@@ -114,7 +123,7 @@ Decisiones de diseño destacables:
 
 ## Servidor MCP
 
-`src/mcp` expone por stdio cinco herramientas: `pizarra_abrir_sala`, `pizarra_leer`, `pizarra_dibujar` (formas con coordenadas), `pizarra_diagrama` (nodos y flechas con colocación automática por niveles) y `pizarra_borrar`. El asistente aparece en la sala con su propio cursor y su nombre.
+`src/mcp` expone por stdio cinco herramientas: `pizarra_abrir_sala` (con un código se une a esa sala; sin código crea una y devuelve el código), `pizarra_leer`, `pizarra_dibujar` (formas con coordenadas), `pizarra_diagrama` (nodos y flechas con colocación automática por niveles) y `pizarra_borrar`. El asistente aparece en la sala con su propio cursor y su nombre.
 
 Los clientes que leen `.mcp.json` (como Claude Code) lo cargan al abrir el proyecto. Para otro cliente MCP:
 
@@ -132,7 +141,7 @@ Los clientes que leen `.mcp.json` (como Claude Code) lo cargan al abrir el proye
 
 ## Seguridad
 
-No hay cuentas por diseño: quien tiene el enlace de una sala puede entrar. El id va en el *hash* de la URL, así que nunca llega a los logs del servidor. Al estar abierto a cualquiera, el servidor se protege de abusos:
+No hay cuentas por diseño: quien tiene el código de una sala puede entrar. Hay unos 887 millones de códigos posibles y cada intento fallido cierra la conexión, así que adivinar una sala ajena al azar no es práctico. El código va en el *hash* de la URL, así que nunca llega a los logs del servidor. Al estar abierto a cualquiera, el servidor se protege de abusos:
 
 - **Validación estricta** de cada mensaje con zod: tipos, rangos de coordenadas, colores y campos permitidos por tipo de elemento.
 - **Memoria acotada** para caber en 512 MB: hasta 3000 elementos y 3 MB por sala, 40 MB entre todas las salas, 2000 puntos por trazo y 256 KiB por mensaje. Lo borrado se guarda sin su contenido.

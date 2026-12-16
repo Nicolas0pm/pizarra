@@ -16,7 +16,12 @@ const POINTER_MS = 40;
  */
 class Collab {
   private ws: WebSocket | null = null;
-  private roomId = '';
+  /** Qué hacer al conectar: crear sala o unirse a un código. Tras entrar, siempre "unirse". */
+  private intent: { kind: 'create' } | { kind: 'join'; room: string } | null = null;
+  /** Ya se entró alguna vez: al reconectar se usa `rejoin` (recrea la sala si el servidor la perdió). */
+  private welcomed = false;
+  /** Error definitivo (código inexistente, sala llena): no se reintenta. */
+  private stopped = false;
   private pending = new Map<string, SceneElement>();
   private flushTimer: number | null = null;
   private pointerTimer: number | null = null;
@@ -31,9 +36,42 @@ class Collab {
     });
   }
 
-  connect(roomId: string): void {
-    this.roomId = roomId;
+  /** Crea una sala nueva; el servidor responde con su código. */
+  create(): void {
+    this.start({ kind: 'create' }, 'create');
+  }
+
+  /** Se une a una sala existente por su código. */
+  join(room: string): void {
+    this.start({ kind: 'join', room }, 'join');
+  }
+
+  /** Vuelve al vestíbulo: se recarga para empezar con el lienzo y el historial limpios. */
+  leave(): void {
+    this.stopped = true;
+    this.ws?.close();
+    history.replaceState(null, '', location.pathname + location.search);
+    location.reload();
+  }
+
+  private start(intent: NonNullable<Collab['intent']>, busy: 'create' | 'join'): void {
+    if (this.intent) return;
+    this.intent = intent;
+    this.stopped = false;
+    appStore.set({ lobby: { busy, error: null } });
     this.open();
+  }
+
+  /** Fallo antes de entrar: se vuelve al vestíbulo con el motivo y se deja de reintentar. */
+  private backToLobby(error: string): void {
+    this.stopped = true;
+    this.intent = null;
+    if (this.reconnectTimer !== null) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    const ws = this.ws;
+    this.ws = null;
+    ws?.close();
+    appStore.set({ status: 'connecting', lobby: { busy: null, error } });
   }
 
   sendPointer(x: number | null, y: number | null): void {
@@ -59,7 +97,13 @@ class Collab {
 
     ws.onopen = () => {
       const { name, color } = appStore.get().me;
-      ws.send(JSON.stringify({ t: 'join', room: this.roomId, name, color } satisfies ClientMessage));
+      const intent = this.intent;
+      if (!intent) return;
+      const msg: ClientMessage =
+        intent.kind === 'create'
+          ? { t: 'create', name, color }
+          : { t: 'join', room: intent.room, name, color, rejoin: this.welcomed };
+      ws.send(JSON.stringify(msg));
     };
     ws.onmessage = (ev) => {
       if (typeof ev.data !== 'string') return;
@@ -72,6 +116,7 @@ class Collab {
     ws.onclose = () => {
       if (this.ws !== ws) return;
       this.ws = null;
+      if (this.stopped) return;
       appStore.set({ status: 'offline', peers: new Map() });
       clearPointers();
       const delay = Math.min(15_000, 500 * 2 ** this.retry) + Math.random() * 300;
@@ -82,7 +127,7 @@ class Collab {
 
   /** Reconectar ya (p. ej. al volver la red), sin esperar al temporizador. */
   reconnectNow(): void {
-    if (this.ws) return;
+    if (this.ws || this.stopped || !this.intent) return;
     if (this.reconnectTimer !== null) clearTimeout(this.reconnectTimer);
     this.retry = 0;
     this.open();
@@ -92,6 +137,11 @@ class Collab {
     switch (msg.t) {
       case 'welcome': {
         this.retry = 0;
+        // A partir de aquí, reconectar es volver a esta misma sala.
+        this.intent = { kind: 'join', room: msg.room };
+        this.welcomed = true;
+        history.replaceState(null, '', `#sala=${msg.room}`);
+        localStorage.setItem('pizarra:color', msg.me.color);
         const server = new Map(msg.elements.map((el) => [el.id, el]));
         scene.applyRemote(msg.elements);
         // Lo dibujado sin conexión (o más nuevo que lo del servidor) se reenvía.
@@ -100,7 +150,14 @@ class Collab {
           if (!s || shouldAccept(s, el)) this.pending.set(el.id, el);
         }
         const peers = new Map<string, RemotePeer>(msg.peers.map((p) => [p.id, p]));
-        appStore.set((s) => ({ status: 'online', peers, me: { ...s.me, id: msg.you } }));
+        appStore.set((s) => ({
+          status: 'online',
+          peers,
+          me: { ...s.me, id: msg.you, color: msg.me.color },
+          screen: 'room',
+          room: msg.room,
+          lobby: { busy: null, error: null },
+        }));
         this.scheduleFlush();
         return;
       }
@@ -108,6 +165,12 @@ class Collab {
         scene.applyRemote(msg.elements);
         return;
       case 'peer':
+        // El servidor confirma (o cambia) el propio color si otra persona ya lo usaba.
+        if (msg.peer.id === appStore.get().me.id) {
+          appStore.set((s) => ({ me: { ...s.me, name: msg.peer.name, color: msg.peer.color } }));
+          localStorage.setItem('pizarra:color', msg.peer.color);
+          return;
+        }
         appStore.set((s) => {
           const peers = new Map(s.peers);
           peers.set(msg.peer.id, msg.peer);
@@ -126,6 +189,10 @@ class Collab {
         setPointer(msg.id, msg.x === null || msg.y === null ? null : { x: msg.x, y: msg.y });
         return;
       case 'error':
+        if (!this.welcomed && (msg.code === 'ROOM_NOT_FOUND' || msg.code === 'ROOM_FULL' || msg.code === 'SERVER_BUSY')) {
+          this.backToLobby(msg.message);
+          return;
+        }
         showToast(msg.message);
         // Si el servidor descartó cambios por ir demasiado rápido, se reenvía todo en un momento.
         if (msg.code === 'RATE_LIMIT') this.scheduleResync();

@@ -21,14 +21,15 @@ export class BoardClient {
     return `${this.baseUrl}/#sala=${this.room}`;
   }
 
-  async connect(baseUrl: string, room: string, name: string, color: string): Promise<void> {
-    if (!ROOM_ID_RE.test(room)) throw new Error('El id de sala debe tener 6-40 caracteres: letras, números, - o _');
+  /** Se une a la sala `room`; con `null` crea una nueva y el servidor le da código. */
+  async connect(baseUrl: string, room: string | null, name: string, color: string): Promise<void> {
+    if (room !== null && !ROOM_ID_RE.test(room)) throw new Error('El código de sala debe tener 6-40 caracteres: letras, números, - o _');
     const url = new URL(baseUrl);
     if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('La URL debe empezar por http:// o https://');
     this.close();
     this.elements.clear();
     this.baseUrl = url.origin;
-    this.room = room;
+    this.room = room ?? '';
 
     const wsUrl = `${url.protocol === 'https:' ? 'wss:' : 'ws:'}//${url.host}${WS_PATH}`;
     const ws = new WebSocket(wsUrl);
@@ -63,6 +64,7 @@ export class BoardClient {
           return;
         }
         if (msg.t === 'welcome') {
+          this.room = msg.room;
           mergeInto(this.elements, msg.elements);
           this.joined = true;
           done();
@@ -73,7 +75,7 @@ export class BoardClient {
           if (!this.joined) done(new Error(msg.message));
         }
       });
-      ws.once('open', () => this.send({ t: 'join', room, name, color }));
+      ws.once('open', () => this.send(room === null ? { t: 'create', name, color } : { t: 'join', room, name, color }));
     });
   }
 

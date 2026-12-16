@@ -14,7 +14,7 @@ function fakeConn() {
   const conn: Connection = { send: (m) => sent.push(m), close: (code) => closed.push(code) };
   return { conn, sent, closed };
 }
-const join = (room = 'sala-dura') => JSON.stringify({ t: 'join', room, name: 'Ana', color: '#1971c2' });
+const join = (room = 'sala-dura') => JSON.stringify({ t: 'join', room, name: 'Ana', color: '#1971c2', rejoin: true });
 
 describe('esquema de elementos', () => {
   it('no permite puntos en un texto ni texto en un trazo', () => {

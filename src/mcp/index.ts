@@ -9,11 +9,11 @@
  */
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import { bump, type SceneElement } from '../shared/element.ts';
 import { unionBounds } from '../shared/geometry.ts';
 import { BoardClient } from './board.ts';
+import { normalizeRoomCode } from '../shared/protocol.ts';
 import { base, centeredText, freeSpot, layoutDiagram, line, text, type StyleInput } from './shapes.ts';
 
 const DEFAULT_URL = process.env.PIZARRA_URL ?? 'http://localhost:5180';
@@ -64,17 +64,17 @@ server.registerTool(
   {
     title: 'Abrir sala de la pizarra',
     description:
-      'Se une a una sala de Pizarra como participante. Sin "sala" crea una nueva. Devuelve el enlace para que el usuario la abra en el navegador y vea los dibujos en directo.',
+      'Se une a una sala de Pizarra como participante, con el código que da la app (p. ej. K7P2QX). Sin "sala" crea una nueva. Devuelve el código y el enlace para que el usuario entre desde el navegador y vea los dibujos en directo.',
     inputSchema: {
-      sala: z.string().regex(/^[A-Za-z0-9_-]{6,40}$/).optional().describe('Id de sala (lo que va después de #sala= en el enlace)'),
+      sala: z.string().regex(/^[A-Za-z0-9_\s-]{6,48}$/).optional().describe('Código de la sala (se ve arriba a la derecha en la app, o tras #sala= en el enlace)'),
       url: z.string().url().optional().describe(`URL de la pizarra. Por defecto ${DEFAULT_URL}`),
     },
   },
   ({ sala, url }) =>
     run(async () => {
-      const room = sala ?? nanoid(12);
+      const room = sala === undefined ? null : /^[A-Za-z0-9\s-]{6,8}$/.test(sala) ? normalizeRoomCode(sala) : sala;
       await board.connect(url ?? DEFAULT_URL, room, NAME, COLOR);
-      return ok(`Conectado a la sala "${room}" (${board.visible().length} elementos). Enlace: ${board.link}`);
+      return ok(`${room === null ? 'Sala creada' : 'Conectado a la sala'} con código ${board.room} (${board.visible().length} elementos). Para entrar: abre ${board.baseUrl}, escribe tu nombre y el código, o usa el enlace ${board.link}`);
     }),
 );
 

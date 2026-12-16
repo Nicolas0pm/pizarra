@@ -304,6 +304,86 @@ kbd {
 .empty-hint .big { font-family: Caveat, cursive; font-size: clamp(36px, 6vw, 52px); color: var(--canvas-faint); margin-bottom: var(--s-2); }
 .empty-hint kbd { background: #fff; color: var(--canvas-ink); border-color: #e4e0d7; }
 
+
+/* ---------- Vestíbulo: nombre, crear sala o unirse con código ---------- */
+.lobby {
+  position: fixed; inset: 0; overflow-y: auto;
+  display: flex; flex-direction: column; align-items: center; justify-content: safe center; padding: var(--s-4);
+  background-color: var(--canvas);
+  background-image: radial-gradient(circle, #d9d4c7 1px, transparent 1.2px);
+  background-size: 22px 22px;
+}
+.lobby-card {
+  width: 100%; max-width: 460px; box-sizing: border-box; padding: 28px; display: flex; flex-direction: column; gap: 22px;
+  box-shadow: var(--shadow-2); animation: pop 0.18s ease-out;
+}
+.lobby-head { display: flex; align-items: center; gap: var(--s-3); }
+.lobby-head img { border-radius: 10px; flex: none; }
+.lobby-head h1 { margin: 0; font-family: Caveat, cursive; font-size: 40px; line-height: 1; font-weight: 700; }
+.lobby-head p { margin: 2px 0 0; color: var(--muted); }
+.lobby-step { display: flex; flex-direction: column; gap: var(--s-3); }
+.lobby-step h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.lobby-me { display: flex; align-items: center; gap: var(--s-3); }
+.lobby-colors .swatch { width: 28px; height: 28px; }
+.lobby-note { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+.lobby-invite {
+  display: flex; align-items: center; gap: var(--s-2); margin: 0; padding: 10px 12px;
+  background: var(--accent-soft); color: var(--ink); border-radius: var(--r-md);
+}
+.lobby-invite svg { color: var(--accent); flex: none; }
+.lobby-actions { display: flex; flex-direction: column; gap: var(--s-3); }
+.lobby-actions:not(.invited) { flex-direction: column-reverse; }
+.lobby-join { display: flex; gap: var(--s-2); }
+.lobby-join .field { flex: 1; min-width: 0; }
+.lobby-join .btn, .lobby-create { height: 46px; justify-content: center; }
+.lobby-create { width: 100%; }
+.lobby-or { display: flex; align-items: center; gap: var(--s-3); color: var(--muted); font-size: 12px; }
+.lobby-or::before, .lobby-or::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
+.lobby-error {
+  margin: 0; padding: 10px 12px; border-radius: var(--r-md);
+  background: var(--danger-soft); color: var(--danger); font-weight: 500;
+}
+.lobby-live:empty { display: none; }
+.lobby-live { display: flex; flex-direction: column; gap: var(--s-2); margin-top: -8px; }
+
+.field {
+  height: 46px; padding: 0 14px; font: inherit; font-size: 16px; color: var(--ink);
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md);
+}
+.field::placeholder { color: var(--muted); opacity: 0.8; }
+.field:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; border-color: transparent; }
+.code-input { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 20px; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; }
+.code-input::placeholder { letter-spacing: 0.1em; font-weight: 500; }
+.code { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-weight: 700; letter-spacing: 0.08em; }
+.btn:disabled { opacity: 0.5; cursor: default; transform: none; }
+.avatar.big { width: 46px; height: 46px; font-size: 16px; margin: 0; border-width: 0; flex: none; }
+
+/* ---------- Sala: código, personas ---------- */
+button.avatars { border: 0; background: transparent; cursor: pointer; padding: 2px 2px 2px 10px; border-radius: 999px; font: inherit; }
+button.avatars:hover .avatar { transform: translateY(-1px); }
+.avatars .avatar { transition: transform 0.12s; }
+.room-code { gap: 8px; }
+.room-code .code { font-size: 15px; }
+.room-code-label { font-weight: 500; opacity: 0.85; }
+.room-code svg { width: 16px; height: 16px; opacity: 0.85; }
+
+.people { min-width: 300px; display: flex; flex-direction: column; gap: var(--s-2); }
+.people h3 { margin: 4px 6px 0; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.people ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; max-height: 280px; overflow-y: auto; }
+.people li { display: flex; align-items: center; gap: 10px; padding: 6px; border-radius: var(--r-sm); }
+.people li .avatar { margin: 0; width: 30px; height: 30px; font-size: 12px; border-width: 0; }
+.people-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; filter: saturate(1.1); }
+.people-you { font-size: 12px; color: var(--muted); }
+.link-btn { margin-left: auto; border: 0; background: transparent; color: var(--accent); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; padding: 4px 6px; border-radius: 6px; }
+.link-btn:hover { background: var(--accent-soft); }
+.people-invite { border-top: 1px solid var(--line); padding: 10px 6px 4px; display: flex; flex-direction: column; gap: var(--s-2); }
+.people-invite p { margin: 0; color: var(--muted); }
+.people-invite .code { color: var(--ink); }
+.people-invite-actions { display: flex; gap: var(--s-2); }
+.people-invite-actions .btn { flex: 1; justify-content: center; white-space: nowrap; padding: 0 12px; height: 40px; }
+.swatch.taken { opacity: 0.35; cursor: not-allowed; transform: none; position: relative; }
+.swatch.taken::after { content: ''; position: absolute; inset: 45% 2px auto; height: 2px; background: var(--panel); transform: rotate(-45deg); }
+
 /* ---------- Puntero táctil ---------- */
 @media (pointer: coarse) {
   :root { --ctl: 44px; }
@@ -319,7 +399,9 @@ kbd {
   /* Estado: solo el punto; el texto queda para lectores de pantalla */
   .status { padding: 0; width: 32px; justify-content: center; font-size: 0; gap: 0; }
   .status .dot { margin: 0; }
-  .btn.primary { width: 44px; padding: 0; font-size: 0; gap: 0; }
+  .top-right .btn.primary:not(.room-code) { width: 44px; padding: 0; font-size: 0; gap: 0; }
+  .room-code { padding: 0 12px; }
+  .room-code .room-code-label, .room-code svg { display: none; }
   .avatars .avatar:nth-child(n + 4):not(.more) { display: none; }
   .top-right { gap: 6px; }
 
@@ -344,6 +426,11 @@ kbd {
   .dropdown { position: fixed; top: 64px; right: var(--s-3); max-width: calc(100% - 24px); }
 }
 
+@media (max-width: 480px) {
+  .lobby-card { padding: 20px; gap: 18px; }
+  .lobby { justify-content: flex-start; padding: var(--s-3); }
+}
+
 @media (max-width: 380px) {
   .avatars .avatar:nth-child(n + 3):not(.more) { display: none; }
 }
@@ -351,3 +438,7 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+.btn { color: var(--ink); font-family: inherit; font-size: 14px; }
+.btn:not(.primary):hover:not(:disabled) { background: var(--hover); }
+.btn.primary { color: var(--accent-ink); }

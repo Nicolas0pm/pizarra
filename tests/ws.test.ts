@@ -53,9 +53,9 @@ describe('WebSocket de extremo a extremo', () => {
     const a = client(port);
     const b = client(port);
     await Promise.all([a.opened, b.opened]);
-    a.ws.send(JSON.stringify({ t: 'join', room: 'sala-e2e', name: 'Ana', color: '#1971c2' }));
-    await a.next('welcome');
-    b.ws.send(JSON.stringify({ t: 'join', room: 'sala-e2e', name: 'Beto', color: '#2f9e44' }));
+    a.ws.send(JSON.stringify({ t: 'create', name: 'Ana', color: '#1971c2' }));
+    const welcome = (await a.next('welcome')) as Extract<ServerMessage, { t: 'welcome' }>;
+    b.ws.send(JSON.stringify({ t: 'join', room: welcome.room, name: 'Beto', color: '#2f9e44' }));
     await b.next('welcome');
     expect(await a.next('peer')).toMatchObject({ peer: { name: 'Beto' } });
 

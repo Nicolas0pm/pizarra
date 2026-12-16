@@ -1,6 +1,6 @@
-import { nanoid } from 'nanoid';
+import { customAlphabet, nanoid } from 'nanoid';
 import { LIMITS, type SceneElement } from '../shared/element.ts';
-import { parseClientMessage, type ClientMessage, type ErrorCode, type Peer, type ServerMessage } from '../shared/protocol.ts';
+import { PEER_COLORS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, parseClientMessage, type ClientMessage, type ErrorCode, type Peer, type ServerMessage } from '../shared/protocol.ts';
 import { shouldAccept } from '../shared/reconcile.ts';
 import type { RoomStore } from './store.ts';
 
@@ -36,10 +36,14 @@ interface Room {
   evictTimer: NodeJS.Timeout | null;
   dirty: boolean;
   saving: Promise<void>;
+  /** La sala existe: se creó, alguien entró o estaba guardada. Si no, "unirse" la rechaza. */
+  known: boolean;
   /** Tamaño JSON de cada elemento y total de la sala (presupuesto de memoria). */
   sizes: Map<string, number>;
   bytes: number;
 }
+
+const roomCode = customAlphabet(ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH);
 
 const sizeOf = (el: SceneElement) => JSON.stringify(el).length;
 
@@ -120,9 +124,11 @@ export class Hub {
 
     const handle = async (msg: ClientMessage) => {
       if (closed) return;
-      if (msg.t === 'join') {
+      if (msg.t === 'join' || msg.t === 'create') {
         if (room) return fail('BAD_MESSAGE', 'Ya estás en una sala');
-        const target = await this.openRoom(msg.room);
+        let target = msg.t === 'create' ? await this.createRoom() : await this.openRoom(msg.room);
+        // Otro cliente pudo descartar la sala mientras cargaba: se vuelve a abrir.
+        if (target && this.rooms.get(target.id) !== target) target = await this.openRoom(target.id);
         if (closed) {
           // Se fue mientras cargaba la sala: que no quede abierta para siempre.
           if (target) this.scheduleEvict(target);
@@ -133,6 +139,13 @@ export class Hub {
           conn.close(1013, 'Servidor ocupado');
           return;
         }
+        // Unirse con un código solo funciona si la sala existe (como en un juego por salas).
+        if (msg.t === 'join' && !msg.rejoin && !target.known) {
+          fail('ROOM_NOT_FOUND', `No existe ninguna sala con el código ${msg.room}`);
+          this.scheduleEvict(target);
+          conn.close(4004, 'Sala no encontrada');
+          return;
+        }
         if (target.members.size >= LIMITS.maxPeersPerRoom) {
           fail('ROOM_FULL', 'La sala está llena');
           this.scheduleEvict(target);
@@ -140,16 +153,17 @@ export class Hub {
           return;
         }
         room = target;
-        peer = { id, name: msg.name, color: msg.color };
+        room.known = true;
+        peer = { id, name: msg.name, color: this.pickColor(room, msg.color, id) };
         if (room.evictTimer) {
           clearTimeout(room.evictTimer);
           room.evictTimer = null;
         }
         const others = [...room.members.values()].map((m) => m.peer);
         room.members.set(id, { conn, peer });
-        conn.send({ t: 'welcome', you: id, elements: [...room.elements.values()], peers: others });
+        conn.send({ t: 'welcome', you: id, room: room.id, me: peer, elements: [...room.elements.values()], peers: others });
         this.broadcast(room, { t: 'peer', peer }, id);
-        this.log('join', { room: room.id, peers: room.members.size });
+        this.log(msg.t, { room: room.id, peers: room.members.size });
         return;
       }
 
@@ -158,8 +172,9 @@ export class Hub {
       switch (msg.t) {
         case 'profile':
           peer.name = msg.name;
-          peer.color = msg.color;
-          this.broadcast(room, { t: 'peer', peer }, id);
+          peer.color = this.pickColor(room, msg.color, id);
+          // También a quien lo pidió: puede recibir otro color si el suyo ya está cogido.
+          this.broadcast(room, { t: 'peer', peer }, null);
           return;
         case 'pointer':
           this.broadcast(room, { t: 'pointer', id, x: msg.x, y: msg.y }, id);
@@ -236,8 +251,10 @@ export class Hub {
         elements,
         members: new Map(),
         ready: this.store.load(roomId).then((saved) => {
+          if (saved) room!.known = true;
           for (const el of saved ?? []) this.put(room!, slim(el));
         }),
+        known: false,
         saveTimer: null,
         evictTimer: null,
         dirty: false,
@@ -254,6 +271,27 @@ export class Hub {
       throw err;
     }
     return room;
+  }
+
+  /** Abre una sala nueva con un código corto que no esté en uso (ni en memoria ni guardado). */
+  private async createRoom(): Promise<Room | null> {
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const code = roomCode();
+      if (this.rooms.has(code)) continue;
+      const room = await this.openRoom(code);
+      if (!room) return null;
+      if (!room.known) return room;
+      this.scheduleEvict(room);
+    }
+    throw new Error('No se pudo generar un código de sala libre');
+  }
+
+  /** El color pedido si nadie más de la sala lo usa; si no, el primero libre de la paleta. */
+  private pickColor(room: Room, wanted: string, selfId: string): string {
+    const used = new Set<string>();
+    for (const [id, m] of room.members) if (id !== selfId) used.add(m.peer.color.toLowerCase());
+    if (!used.has(wanted.toLowerCase())) return wanted;
+    return PEER_COLORS.find((c) => !used.has(c)) ?? wanted;
   }
 
   private put(room: Room, el: SceneElement): void {
@@ -367,6 +405,11 @@ export class Hub {
 
   private scheduleEvict(room: Room): void {
     if (room.members.size > 0 || room.evictTimer) return;
+    // Una sala que nunca existió (código equivocado) no ocupa sitio: se descarta ya.
+    if (!room.known && !room.dirty) {
+      if (this.rooms.get(room.id) === room) this.dropRoom(room);
+      return;
+    }
     room.evictTimer = setTimeout(() => {
       room.evictTimer = null;
       if (room.members.size > 0) return;

@@ -12,7 +12,8 @@ function fakeConn() {
   return { conn, sent, closed, last: <T extends ServerMessage['t']>(t: T) => sent.filter((m) => m.t === t).at(-1) as Extract<ServerMessage, { t: T }> | undefined };
 }
 
-const join = (room = 'sala-prueba') => JSON.stringify({ t: 'join', room, name: 'Ana', color: '#1971c2' });
+// rejoin: entra aunque la sala no exista todavía (estos tests no van del vestíbulo).
+const join = (room = 'sala-prueba') => JSON.stringify({ t: 'join', room, name: 'Ana', color: '#1971c2', rejoin: true });
 
 describe('Hub', () => {
   it('da la bienvenida con los elementos y compañeros, y avisa a los demás', async () => {

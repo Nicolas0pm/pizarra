@@ -20,6 +20,7 @@ import { history } from '../history';
 import { scene } from '../scene';
 import { appStore, PEER_COLORS, showToast, useApp, type Tool } from '../store';
 import { Icons } from './icons';
+import { inviteLink } from '../room';
 
 const TOOLS: { tool: Tool; label: string; key: string }[] = [
   { tool: 'hand', label: 'Mano (mover lienzo)', key: 'H' },
@@ -238,7 +239,7 @@ export function PropsPanel() {
   );
 }
 
-function initials(name: string) {
+export function initials(name: string) {
   return name
     .split(/\s+/)
     .filter(Boolean)
@@ -248,7 +249,7 @@ function initials(name: string) {
 }
 
 /** Color de texto legible (AA) sobre un color de avatar. */
-function inkOn(hex: string) {
+export function inkOn(hex: string) {
   const n = parseInt(hex.slice(1), 16);
   const lin = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
     const c = v / 255;
@@ -278,11 +279,14 @@ function useOutsideClose(open: boolean, close: () => void) {
 
 function ProfileEditor({ onDone }: { onDone: () => void }) {
   const me = useApp((s) => s.me);
+  const peers = useApp((s) => s.peers);
+  const taken = new Set([...peers.values()].map((p) => p.color.toLowerCase()));
   const [name, setName] = useState(me.name);
   const save = (color = me.color) => {
     const clean = name.trim().slice(0, 32) || me.name;
     appStore.set({ me: { ...me, name: clean, color } });
     localStorage.setItem('pizarra:name', clean);
+    localStorage.setItem('pizarra:color', color);
     collab.sendProfile();
   };
   return (
@@ -304,9 +308,12 @@ function ProfileEditor({ onDone }: { onDone: () => void }) {
         />
       </label>
       <div className="swatches" role="radiogroup" aria-label="Tu color">
-        {PEER_COLORS.map((c) => (
-          <button key={c} type="button" role="radio" aria-checked={me.color === c} aria-label={c} className={`swatch${me.color === c ? ' active' : ''}`} style={{ background: c }} onClick={() => save(c)} />
-        ))}
+        {PEER_COLORS.map((c) => {
+          const used = taken.has(c) && me.color !== c;
+          return (
+            <button key={c} type="button" role="radio" aria-checked={me.color === c} aria-label={used ? `${c} (lo usa otra persona)` : c} title={used ? 'Lo usa otra persona' : undefined} disabled={used} className={`swatch${me.color === c ? ' active' : ''}${used ? ' taken' : ''}`} style={{ background: c }} onClick={() => save(c)} />
+          );
+        })}
       </div>
     </div>
   );
@@ -316,19 +323,22 @@ export function TopRight() {
   const peers = useApp((s) => s.peers);
   const me = useApp((s) => s.me);
   const status = useApp((s) => s.status);
-  const [menu, setMenu] = useState<'none' | 'main' | 'profile'>('none');
+  const room = useApp((s) => s.room) ?? '';
+  const [menu, setMenu] = useState<'none' | 'main' | 'profile' | 'people'>('none');
   const close = () => setMenu('none');
   const ref = useOutsideClose(menu !== 'none', close);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const share = async () => {
+  const copy = async (text: string, done: string) => {
     try {
-      await navigator.clipboard.writeText(location.href);
-      showToast('Enlace copiado: compártelo para dibujar juntos');
+      await navigator.clipboard.writeText(text);
+      showToast(done);
     } catch {
-      showToast(location.href);
+      showToast(text);
     }
   };
+  const copyCode = () => copy(room, `Código ${room} copiado: pásaselo a quien quieras invitar`);
+  const copyLink = () => copy(inviteLink(room), 'Enlace de invitación copiado');
 
   const others = [...peers.values()];
   const statusText = status === 'online' ? 'En vivo' : status === 'connecting' ? 'Conectando…' : 'Sin conexión';
@@ -338,25 +348,52 @@ export function TopRight() {
         <span className="dot" aria-hidden="true" />
         {statusText}
       </div>
-      <div className="avatars" role="group" aria-label={`${others.length + 1} ${others.length ? 'personas' : 'persona'} en la sala`}>
-        <button type="button" className="avatar me" style={{ background: me.color, color: inkOn(me.color) }} title={`${me.name} (tú) — editar perfil`} aria-label={`${me.name} (tú): editar perfil`} aria-expanded={menu === 'profile'} onClick={() => setMenu(menu === 'profile' ? 'none' : 'profile')}>
+      <button type="button" className="avatars" aria-label={`${others.length + 1} ${others.length ? 'personas' : 'persona'} en la sala: ver lista`} aria-expanded={menu === 'people'} onClick={() => setMenu(menu === 'people' ? 'none' : 'people')}>
+        <span className="avatar me" style={{ background: me.color, color: inkOn(me.color) }} title={`${me.name} (tú)`}>
           {initials(me.name)}
-        </button>
+        </span>
         {others.slice(0, 5).map((p) => (
-          <span key={p.id} className="avatar" role="img" aria-label={p.name} style={{ background: p.color, color: inkOn(p.color) }} title={p.name}>
+          <span key={p.id} className="avatar" style={{ background: p.color, color: inkOn(p.color) }} title={p.name}>
             {initials(p.name)}
           </span>
         ))}
-        {others.length > 5 && <span className="avatar more" role="img" aria-label={`${others.length - 5} más`}>+{others.length - 5}</span>}
-      </div>
-      <button type="button" className="btn primary" onClick={share} title="Copiar enlace de la sala" aria-label="Compartir: copiar enlace de la sala">
-        {Icons.share}
-        Compartir
+        {others.length > 5 && <span className="avatar more">+{others.length - 5}</span>}
+      </button>
+      <button type="button" className="btn primary room-code" onClick={copyCode} title="Copiar el código para invitar" aria-label={`Sala ${room}: copiar código`}>
+        <span className="room-code-label">Sala</span>
+        <span className="code">{room}</span>
+        {Icons.copy}
       </button>
       <IconButton label="Menú" haspopup expanded={menu === 'main'} active={menu === 'main'} onClick={() => setMenu(menu === 'main' ? 'none' : 'main')}>
         {Icons.menu}
       </IconButton>
 
+      {menu === 'people' && (
+        <div className="panel dropdown people" role="dialog" aria-label="Personas en la sala">
+          <h3>En la sala · {others.length + 1}</h3>
+          <ul>
+            <li>
+              <span className="avatar" style={{ background: me.color, color: inkOn(me.color) }} aria-hidden="true">{initials(me.name)}</span>
+              <span className="people-name" style={{ color: me.color }}>{me.name}</span>
+              <span className="people-you">tú</span>
+              <button type="button" className="link-btn" onClick={() => setMenu('profile')}>Editar</button>
+            </li>
+            {others.map((p) => (
+              <li key={p.id}>
+                <span className="avatar" style={{ background: p.color, color: inkOn(p.color) }} aria-hidden="true">{initials(p.name)}</span>
+                <span className="people-name" style={{ color: p.color }}>{p.name}</span>
+              </li>
+            ))}
+          </ul>
+          <div className="people-invite">
+            <p>Invita con el código <strong className="code">{room}</strong></p>
+            <div className="people-invite-actions">
+              <button type="button" className="btn" onClick={() => { void copyCode(); close(); }}>{Icons.copy} Copiar código</button>
+              <button type="button" className="btn" onClick={() => { void copyLink(); close(); }}>{Icons.link} Copiar enlace</button>
+            </div>
+          </div>
+        </div>
+      )}
       {menu === 'profile' && (
         <div className="panel dropdown">
           <ProfileEditor onDone={close} />
@@ -368,8 +405,11 @@ export function TopRight() {
           <button role="menuitem" onClick={() => { saveJson(); close(); }}>{Icons.save} Guardar .json</button>
           <button role="menuitem" onClick={() => fileRef.current?.click()}>{Icons.open} Abrir .json…</button>
           <button role="menuitem" onClick={() => { zoomToFit(); close(); }}>{Icons.fit} Ver todo</button>
+          <button role="menuitem" onClick={() => { setMenu('profile'); }}>{Icons.users} Cambiar nombre o color</button>
+          <button role="menuitem" onClick={() => { void copyLink(); close(); }}>{Icons.link} Copiar enlace de invitación</button>
           <hr role="separator" />
           <button role="menuitem" className="danger" onClick={() => { clearCanvas(); close(); }}>{Icons.trash} Limpiar lienzo</button>
+          <button role="menuitem" onClick={() => collab.leave()}>{Icons.exit} Salir de la sala</button>
           <hr />
           <p className="hint">
             Atajos: <kbd>Espacio</kbd>+arrastrar para moverte, <kbd>Ctrl</kbd>+rueda para zoom, <kbd>Shift</kbd> para proporciones, doble clic para texto.
@@ -434,7 +474,7 @@ export function EmptyHint() {
     <div className="empty-hint" aria-hidden="true">
       <p className="big">Dibuja algo aquí</p>
       <p>Elige una herramienta arriba o pulsa <kbd>R</kbd>, <kbd>P</kbd> o <kbd>T</kbd>.</p>
-      <p>Comparte el enlace y verás a los demás dibujar en directo.</p>
+      <p>Pasa el código de la sala (arriba a la derecha) y verás a los demás dibujar en directo.</p>
     </div>
   );
 }
