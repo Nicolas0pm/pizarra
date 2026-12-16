@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "pizarra": {
+      "command": "npx",
+      "args": ["tsx", "src/mcp/index.ts"],
+      "env": { "PIZARRA_URL": "http://localhost:5180", "PIZARRA_NOMBRE": "Claude" }
+    }
+  }
+}
